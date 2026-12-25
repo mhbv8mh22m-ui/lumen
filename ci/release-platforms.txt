@@ -1,0 +1,3 @@
+# ios | tvos | both
+# 1.0 先 iOS 直装验证，TV 后续单独跑。
+ios

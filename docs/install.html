@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>光幕安装</title>
+<style>
+body{margin:0;font-family:-apple-system,"PingFang SC",sans-serif;background:#04121f;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.card{text-align:center;padding:32px 24px;max-width:420px}
+h1{font-size:34px;margin:0 0 8px}.sub{color:#9fc3d8;margin:0 0 36px;font-size:17px}
+a.btn{display:block;background:#0a84ff;color:#fff;text-decoration:none;font-size:22px;font-weight:700;padding:20px;border-radius:20px}
+.note{color:#7d9db0;font-size:14px;line-height:1.7;margin-top:28px}
+</style></head><body><div class="card">
+<h1>光幕</h1><p class="sub" id="sub">1.0</p>
+<a class="btn" id="btn" href="#">点这里安装</a>
+<p class="note">点完回桌面看图标，装好点图标打开。<br>必须用 Safari 打开这一页。</p>
+</div><script>
+var b=new URLSearchParams(location.search).get('b')||'1191';
+document.getElementById('sub').textContent='1.0 · 构建 '+b;
+document.getElementById('btn').href='itms-services://?action=download-manifest&url='+encodeURIComponent('https://github.com/mhbv8mh22m-ui/lumen/releases/download/adhoc-'+b+'/manifest.plist');
+</script></body></html>

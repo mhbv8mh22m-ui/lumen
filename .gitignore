@@ -1,0 +1,5 @@
+*.xcodeproj/
+adhoc/
+.DS_Store
+xcuserdata/
+App/Assets.xcassets/AppIcon.appiconset/icon-1024.png

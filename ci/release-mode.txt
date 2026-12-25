@@ -1,0 +1,3 @@
+# adhoc | testflight
+# 1.0 走 Ad Hoc 直装。
+adhoc
