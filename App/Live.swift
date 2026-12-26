@@ -88,7 +88,7 @@ struct LiveHome: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("LIVE").font(.caption2.bold()).foregroundStyle(.white)
+                    Text("直播").font(.caption2.bold()).foregroundStyle(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(.red, in: Capsule())
                     Spacer()

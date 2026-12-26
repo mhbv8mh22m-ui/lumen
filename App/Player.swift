@@ -43,22 +43,134 @@ struct PlayRequest: Identifiable, Hashable {
 /// 全屏播放页：点播记进度续播；直播上下切台、记住上次频道。
 struct PlayerView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
     @State var request: PlayRequest
     var liveChannels: [LiveChannel] = []        // 直播时传当前列表，上下切台
     @State private var player: AVPlayer?
     @State private var failed = false
     @State private var observer: Any?
+    @State private var isLandscape = false
+    @State private var isPlaying = true
+    @State private var currentSeconds = 0.0
+    @State private var durationSeconds = 0.0
+    @State private var showControls = true
+    @State private var rate = 1.0
+    @State private var uiObserver: Any?
+    @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
+        GeometryReader { geo in
         ZStack {
             Color.black.ignoresSafeArea()
-            if let player { VideoPlayer(player: player).ignoresSafeArea() }
+            if let player {
+                #if os(iOS)
+                // 自定义中文控件，不用系统英文控件。
+                PlayerLayerView(player: player)
+                    .ignoresSafeArea()
+                    .onTapGesture { pokeControls() }
+                #else
+                VideoPlayer(player: player).ignoresSafeArea()
+                #endif
+            }
             else if failed {
                 VStack(spacing: 12) {
                     Text("这条线播不出来").foregroundStyle(.white)
                     Button("重试") { start() }.buttonStyle(.borderedProminent)
                 }
             } else { ProgressView().tint(.white) }
+            #if os(iOS)
+            if player != nil, showControls {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 18) {
+                        Button { togglePlay() } label: {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .font(.title2)
+                        }
+                        .accessibilityLabel(isPlaying ? "暂停" : "播放")
+                        if !request.isLive {
+                            Button { seek(by: -10) } label: {
+                                Image(systemName: "gobackward.10")
+                            }
+                            .accessibilityLabel("后退10秒")
+                            Button { seek(by: 10) } label: {
+                                Image(systemName: "goforward.10")
+                            }
+                            .accessibilityLabel("前进10秒")
+                        }
+                        Menu {
+                            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
+                                    id: \.self) { value in
+                                Button {
+                                    rate = value
+                                    player?.rate = Float(value)
+                                    isPlaying = true
+                                    pokeControls()
+                                } label: {
+                                    Text(value == 1.0 ? "正常速度"
+                                         : String(format: "%.2g倍速", value))
+                                }
+                            }
+                        } label: {
+                            Text(rate == 1.0 ? "倍速"
+                                 : String(format: "%.2g×", rate))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Spacer()
+                        Button {
+                            OrientationController.request(
+                                landscape: !isLandscape)
+                        } label: {
+                            Image(systemName: isLandscape
+                                  ? "arrow.down.right.and.arrow.up.left"
+                                  : "arrow.up.left.and.arrow.down.right")
+                        }
+                        .accessibilityLabel(isLandscape
+                                            ? "回竖屏" : "全屏")
+                        if request.isLive {
+                            Text("直播中")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(.red, in: Capsule())
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    if !request.isLive, durationSeconds > 0 {
+                        HStack(spacing: 10) {
+                            Text(timeText(currentSeconds))
+                                .font(.caption.monospacedDigit())
+                            Slider(value: Binding(
+                                get: { min(currentSeconds,
+                                           durationSeconds) },
+                                set: { currentSeconds = $0 }),
+                                   in: 0...durationSeconds) { editing in
+                                if !editing {
+                                    player?.seek(to: CMTime(
+                                        seconds: currentSeconds,
+                                        preferredTimescale: 600))
+                                    pokeControls()
+                                }
+                            }
+                            .tint(.white)
+                            Text(timeText(durationSeconds))
+                                .font(.caption.monospacedDigit())
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20)
+                    }
+                }
+                .padding(.bottom, request.isLive
+                         && liveChannels.count > 1 ? 76 : 24)
+                .background(
+                    LinearGradient(colors: [.clear,
+                                            .black.opacity(0.55)],
+                                   startPoint: .center,
+                                   endPoint: .bottom)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false))
+            }
+            #endif
             if request.isLive, liveChannels.count > 1 {
                 VStack {
                     Spacer()
@@ -70,13 +182,59 @@ struct PlayerView: View {
                     .padding(.bottom, 28)
                 }
             }
+            #if os(iOS)
+            // 横屏全屏时导航栏藏起，留自己的返回与回竖屏按钮。
+            if isLandscape {
+                VStack {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.headline)
+                                .padding(12)
+                                .background(.black.opacity(0.45), in: Circle())
+                                .foregroundStyle(.white)
+                        }
+                        Spacer()
+                        Text(request.episodeName.isEmpty
+                             ? request.title
+                             : "\(request.title) \(request.episodeName)")
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Spacer()
+                        Color.clear.frame(width: 44, height: 44)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+            }
+            #endif
+        }
+        .onChange(of: geo.size) { _, size in
+            isLandscape = size.width > size.height
+        }
+        .onAppear { isLandscape = geo.size.width > geo.size.height }
         }
         .navigationTitle(request.episodeName.isEmpty ? request.title : "\(request.title) \(request.episodeName)")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar(isLandscape ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(isLandscape)
         #endif
-        .onAppear { start() }
-        .onDisappear { teardown() }
+        .onAppear {
+            #if os(iOS)
+            OrientationController.setPlayerActive(true)
+            #endif
+            start()
+        }
+        .onDisappear {
+            teardown()
+            #if os(iOS)
+            OrientationController.setPlayerActive(false)
+            OrientationController.request(landscape: false)
+            #endif
+        }
     }
 
     private func start() {
@@ -102,6 +260,21 @@ struct PlayerView: View {
                                      duration: dur.isFinite ? dur : 0)
             }
         }
+        isPlaying = true
+        rate = 1.0
+        currentSeconds = request.resumeAt
+        durationSeconds = 0
+        #if os(iOS)
+        uiObserver = p.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            queue: .main) { t in
+            currentSeconds = t.seconds
+            let dur = p.currentItem?.duration.seconds ?? 0
+            durationSeconds = dur.isFinite ? dur : 0
+            isPlaying = p.rate > 0
+        }
+        pokeControls()
+        #endif
         p.play()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 12_000_000_000)
@@ -120,10 +293,78 @@ struct PlayerView: View {
         start()
     }
 
+    private func togglePlay() {
+        guard let player else { return }
+        if isPlaying { player.pause() }
+        else { player.rate = Float(rate) }
+        isPlaying.toggle()
+        pokeControls()
+    }
+
+    private func seek(by seconds: Double) {
+        guard let player else { return }
+        let target = max(0, currentSeconds + seconds)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        currentSeconds = target
+        pokeControls()
+    }
+
+    private func pokeControls() {
+        showControls = true
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled, isPlaying { showControls = false }
+        }
+    }
+
+    private func timeText(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds))
+        if total >= 3600 {
+            return String(format: "%d:%02d:%02d",
+                          total / 3600, total % 3600 / 60, total % 60)
+        }
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
     private func teardown() {
+        hideTask?.cancel()
         if let observer, let player { player.removeTimeObserver(observer) }
+        if let uiObserver, let player {
+            player.removeTimeObserver(uiObserver)
+        }
         observer = nil
+        uiObserver = nil
         player?.pause()
         player = nil
     }
 }
+
+
+#if os(iOS)
+import UIKit
+
+/// AVPlayerLayer 直出画面，控件全中文自绘，不走系统英文控件。
+struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class LayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.backgroundColor = .black
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspect
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) {
+        if view.playerLayer.player !== player {
+            view.playerLayer.player = player
+        }
+    }
+}
+#endif
