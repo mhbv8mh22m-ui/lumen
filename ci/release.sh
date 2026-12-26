@@ -506,9 +506,36 @@ for scheme_dest in $SCHEME_LIST; do
   if ! xcodebuild -project Lumen.xcodeproj -scheme "$scheme" -destination "$dest" \
     -archivePath "/tmp/$scheme.xcarchive" archive \
     $ARCHIVE_SIGN_ARGS > "/tmp/$scheme-archive.log" 2>&1; then
-    tail -100 "/tmp/$scheme-archive.log"
-    grep -iE "error:|ITMS" "/tmp/$scheme-archive.log" | grep -viE "dSYM|Upload Symbols" | tail -8 | while IFS= read -r line; do echo "::error::$scheme archive: $line"; done
-    exit 65
+    # Ad Hoc fallback (Run #2): a brand-new Bundle ID has no development
+    # provisioning profile yet, and automatic signing on an ephemeral
+    # runner may fail to mint one ("No profiles for
+    # 'com.liujie.lumen.app' were found", exit 65) even though the ASC
+    # preflight passed. The Ad Hoc deliverable does not need a
+    # development-signed archive at all: setup_manual_signing adhoc
+    # creates the distribution certificate + IOS_APP_ADHOC profile via
+    # the ASC API and the manual export below re-signs the app (same
+    # unsigned-archive -> sign-at-export shape as the proven tvOS
+    # path). So on archive failure in adhoc mode, retry UNSIGNED once
+    # instead of dying. TestFlight mode keeps failing closed here:
+    # its cloud export path is the automatic-signed one.
+    if [ "$RELEASE_MODE" = "adhoc" ] && [ "$scheme" = "Lumen-iOS" ]; then
+      echo "::warning::$scheme automatic-signed archive failed; retrying unsigned archive for Ad Hoc manual export"
+      grep -iE "error:" "/tmp/$scheme-archive.log" | tail -5 | while IFS= read -r line; do echo "::warning::$scheme archive first attempt: $line"; done
+      rm -rf "/tmp/$scheme.xcarchive"
+      if ! xcodebuild -project Lumen.xcodeproj -scheme "$scheme" -destination "$dest" \
+        -archivePath "/tmp/$scheme.xcarchive" archive \
+        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+        > "/tmp/$scheme-archive.log" 2>&1; then
+        tail -100 "/tmp/$scheme-archive.log"
+        grep -iE "error:|ITMS" "/tmp/$scheme-archive.log" | grep -viE "dSYM|Upload Symbols" | tail -8 | while IFS= read -r line; do echo "::error::$scheme unsigned archive retry: $line"; done
+        exit 65
+      fi
+      echo "::notice::$scheme unsigned archive retry OK; Ad Hoc manual export will sign with distribution certificate + Ad Hoc profile"
+    else
+      tail -100 "/tmp/$scheme-archive.log"
+      grep -iE "error:|ITMS" "/tmp/$scheme-archive.log" | grep -viE "dSYM|Upload Symbols" | tail -8 | while IFS= read -r line; do echo "::error::$scheme archive: $line"; done
+      exit 65
+    fi
   fi
   tail -20 "/tmp/$scheme-archive.log"
   # Package diagnostics: bundle id / version / minimum OS / architectures /
