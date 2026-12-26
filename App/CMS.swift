@@ -39,7 +39,7 @@ return $0.bestScore > $1.bestScore
 }
 
 static func normalize(_ name: String) -> String {
-name.lowercased().filter {!$0.isWhitespace &&!"·-_:：()（）[]".contains($0)}
+name.lowercased().filter { !$0.isWhitespace && !"·-_:：()（）[]".contains($0)}
 }
 
 /// 源测试：逐条测连通，4 秒封顶；返回是否可用 + 延迟。
@@ -53,41 +53,41 @@ return (!items.isEmpty, ms)
 // MARK: 内部
 private static func fetch(site: Site, query: [(String, String)]) async -> ([VodItem], [VodCategory]) {
 guard var c = URLComponents(string: site.api) else { return ([], [])}
-var items = c.queryItems?? []
+var items = c.queryItems ?? []
 items.append(contentsOf: query.map { URLQueryItem(name: $0.0, value: $0.1)})
 c.queryItems = items
 guard let url = c.url else { return ([], [])}
 var req = URLRequest(url: url, timeoutInterval: 8)
-req.setValue(site.userAgent.isEmpty? "Mozilla/5.0": site.userAgent, forHTTPHeaderField: "User-Agent")
-if!site.referer.isEmpty { req.setValue(site.referer, forHTTPHeaderField: "Referer")}
+req.setValue(site.userAgent.isEmpty ? "Mozilla/5.0" : site.userAgent, forHTTPHeaderField: "User-Agent")
+if !site.referer.isEmpty { req.setValue(site.referer, forHTTPHeaderField: "Referer")}
 guard let (data, _) = try? await URLSession.shared.data(for: req),
 let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([], [])}
-let classes = ((obj["class"] as? [[String: Any]])?? []).compactMap { cl -> VodCategory? in
+let classes = ((obj["class"] as? [[String: Any]]) ?? []).compactMap { cl -> VodCategory? in
 guard let name = cl["type_name"] as? String else { return nil}
-return VodCategory(id: "\(cl["type_id"]?? "")", name: name)
+return VodCategory(id: "\(cl["type_id"] ?? "")", name: name)
 }
-let list = (obj["list"] as? [[String: Any]])?? []
+let list = (obj["list"] as? [[String: Any]]) ?? []
 let vods = list.map { v in
-VodItem(id: "\(site.id)-\(v["vod_id"]?? "")",
-vodId: "\(v["vod_id"]?? "")",
+VodItem(id: "\(site.id)-\(v["vod_id"] ?? "")",
+vodId: "\(v["vod_id"] ?? "")",
 siteId: site.id, siteName: site.name,
-name: (v["vod_name"] as? String)?? "",
+name: (v["vod_name"] as? String) ?? "",
 poster: v["vod_pic"] as? String,
 remarks: v["vod_remarks"] as? String,
 year: v["vod_year"] as? String,
 score: v["vod_score"] as? String,
 intro: stripHTML(v["vod_content"] as? String),
 typeName: v["type_name"] as? String,
-lines: parseLines(from: (v["vod_play_from"] as? String)?? "",
-urls: (v["vod_play_url"] as? String)?? ""))
+lines: parseLines(from: (v["vod_play_from"] as? String) ?? "",
+urls: (v["vod_play_url"] as? String) ?? ""))
 }
 return (vods, classes)
 }
 
 private static func stripHTML(_ s: String?) -> String? {
 guard let s else { return nil}
-return s.replacingOccurrences(of: "<[^>]+>", with: "", options:.regularExpression)
-.trimmingCharacters(in:.whitespacesAndNewlines)
+return s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// vod_play_from 以 $$$ 分线路，vod_play_url 同序；集以 # 分、名$址。
@@ -99,8 +99,8 @@ let kv = part.split(separator: "$", maxSplits: 1)
 guard kv.count == 2, kv[1].hasPrefix("http") else { return nil}
 return Episode(name: String(kv[0]), url: String(kv[1]))
 }
-guard!eps.isEmpty else { return nil}
-return PlayLine(name: i < names.count &&!names[i].isEmpty? names[i]: "线路\(i + 1)", episodes: eps)
+guard !eps.isEmpty else { return nil}
+return PlayLine(name: i < names.count && !names[i].isEmpty ? names[i] : "线路\(i + 1)", episodes: eps)
 }
 }
 }
