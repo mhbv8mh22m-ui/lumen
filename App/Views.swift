@@ -21,9 +21,18 @@ struct PosterWallBackground: View {
         ZStack {
             Color(red: 0.04, green: 0.05, blue: 0.09).ignoresSafeArea()
             if let imageURL {
-                AsyncImage(url: imageURL) { img in
-                    img.resizable().scaledToFill()
-                } placeholder: { Color.clear }
+                // 背景图必须限死在屏幕尺寸内并裁切：
+                // scaledToFill 不给 frame 时图片原尺寸会把
+                // ZStack/ScrollView 内容撑到几千宽，文字全被
+                // 挤出屏幕（真机一键查找结果排版坏掉）。
+                GeometryReader { geo in
+                    AsyncImage(url: imageURL) { img in
+                        img.resizable().scaledToFill()
+                    } placeholder: { Color.clear }
+                    .frame(width: geo.size.width,
+                           height: geo.size.height)
+                    .clipped()
+                }
                 .ignoresSafeArea()
                 .blur(radius: 40)
                 .overlay(Color.black.opacity(0.45).ignoresSafeArea())
@@ -36,6 +45,7 @@ struct GlassCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         content.padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.12)))
     }

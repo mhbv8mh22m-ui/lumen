@@ -139,11 +139,15 @@ struct KenBurns: View {
     var url: URL?
     @State private var zoom = false
     var body: some View {
-        AsyncImage(url: url) { img in
-            img.resizable().scaledToFill()
-                .scaleEffect(zoom ? 1.12 : 1.0)
-                .animation(.easeInOut(duration: 8), value: zoom)
-        } placeholder: { Color.clear }
+        GeometryReader { geo in
+            AsyncImage(url: url) { img in
+                img.resizable().scaledToFill()
+                    .scaleEffect(zoom ? 1.12 : 1.0)
+                    .animation(.easeInOut(duration: 8), value: zoom)
+            } placeholder: { Color.clear }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
         .ignoresSafeArea()
         .onAppear { zoom = true }
     }
@@ -163,10 +167,13 @@ struct DiscoverDetail: View {
             PosterWallBackground(imageURL: card.backdropURL)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(card.title).font(.largeTitle.bold())
+                    Text(card.title).font(.largeTitle.bold()).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("\(card.year)  \(card.stars)  TMDB \(String(format: "%.1f", card.voteAverage))")
                         .foregroundStyle(.yellow)
                     Text(card.overview).foregroundStyle(.white.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         Task { await findSources() }
                     } label: {
@@ -177,7 +184,12 @@ struct DiscoverDetail: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(searching)
 
-                    if searched && merged.isEmpty {
+                    if searching {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在查找可用源…").foregroundStyle(.secondary)
+                        }
+                    } else if searched && merged.isEmpty {
                         Text(store.sites.isEmpty
                              ? "还没导入点播站点，先去点播页点 + 导入"
                              : "已启用的源里没找到这部，换个名字或多导入几个源")
@@ -192,6 +204,8 @@ struct DiscoverDetail: View {
                                 } label: {
                                     HStack {
                                         Text(result.title).font(.headline).foregroundStyle(.primary)
+                                            .lineLimit(1).truncationMode(.tail)
+                                            .layoutPriority(1)
                                         Spacer()
                                         Text("\(result.sourceCount) 个可用源")
                                             .font(.caption.bold()).foregroundStyle(.green)
@@ -201,23 +215,31 @@ struct DiscoverDetail: View {
                                 if expanded.contains(result.id) {
                                     ForEach(result.items) { item in
                                         NavigationLink(value: item) {
-                                            HStack {
+                                            HStack(spacing: 8) {
                                                 Text(item.siteName)
-                                                Spacer()
+                                                    .lineLimit(1)
+                                                    .truncationMode(.tail)
+                                                    .layoutPriority(1)
+                                                Spacer(minLength: 8)
                                                 if item.scoreValue > 0 {
                                                     Text(String(format: "%.1f", item.scoreValue))
                                                         .foregroundStyle(.yellow)
                                                 }
-                                                if let r = item.remarks { Text(r).foregroundStyle(.secondary) }
+                                                if let r = item.remarks { Text(r).foregroundStyle(.secondary).lineLimit(1) }
                                                 Image(systemName: "play.circle")
-                                            }.padding(.vertical, 4)
+                                            }.padding(.vertical, 6)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
                                         }.buttonStyle(.plain)
                                     }
                                 }
                             }
                         }
                     }
-                }.padding()
+                }.padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 96)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .navigationTitle(card.title)
