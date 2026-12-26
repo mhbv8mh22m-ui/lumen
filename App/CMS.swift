@@ -33,7 +33,7 @@ let grouped = Dictionary(grouping: all) { normalize($0.name)}
 return grouped.values.map { items in
 MergedResult(title: items[0].name, items: items.sorted { $0.scoreValue > $1.scoreValue})
 }.sorted {
-if $0.sourceCount!= $1.sourceCount { return $0.sourceCount > $1.sourceCount}
+if $0.sourceCount != $1.sourceCount { return $0.sourceCount > $1.sourceCount}
 return $0.bestScore > $1.bestScore
 }
 }
