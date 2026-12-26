@@ -8,8 +8,10 @@ struct DiscoverHome: View {
     @EnvironmentObject var store: Store
     @State private var movies: [TMDBCard] = []
     @State private var shows: [TMDBCard] = []
+    @State private var shelves: [DiscoverShelf] = []
     @State private var keyword = ""
     @State private var results: [TMDBCard] = []
+    @State private var searchedKeyword = ""
     @State private var bgIndex = 0
     @State private var loading = false
 
@@ -31,7 +33,12 @@ struct DiscoverHome: View {
                                 }
                             }.padding(.top, 60)
                         } else if !keyword.isEmpty {
-                            cardRow(title: "搜索结果", cards: results)
+                            if results.isEmpty && searchedKeyword == keyword {
+                                Text("没找到，换个名字试试").foregroundStyle(.secondary)
+                                    .padding(.top, 60)
+                            } else {
+                                cardRow(title: "搜索结果", cards: results, style: .standard)
+                            }
                         } else {
                             if let hero = backdrop.indices.contains(bgIndex) ? backdrop[bgIndex] : nil {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -43,43 +50,78 @@ struct DiscoverHome: View {
                                 .frame(maxWidth: 640, alignment: .leading)
                                 .padding(.top, 120)
                             }
-                            cardRow(title: "热门电影", cards: movies)
-                            cardRow(title: "热门剧集", cards: shows)
+                            ForEach(shelves) { shelf in
+                                if !shelf.cards.isEmpty {
+                                    cardRow(title: shelf.title, cards: shelf.cards, style: shelf.style)
+                                }
+                            }
                         }
                     }.padding()
+                    .padding(.bottom, 96)
                 }
             }
             .navigationTitle("发现")
             .searchable(text: $keyword, prompt: "搜电影 / 剧集")
-            .onSubmit(of: .search) { Task { results = await TMDB.search(key: key, keyword: keyword) } }
-            .task { await load() }
-            .refreshable { await load() }
+            .onSubmit(of: .search) { Task { results = await TMDB.search(key: key, keyword: keyword); searchedKeyword = keyword } }
+            .task(id: key) { await load() }
+            .refreshable { await load(force: true) }
             .navigationDestination(for: TMDBCard.self) { DiscoverDetail(card: $0) }
         }
     }
 
-    private func load() async {
+    /// 先拉热门电影/剧集喂大背景，再分批拉其余货架（每批 4 行），
+    /// 4G 下不一次十几路全开；单行失败为空就隐藏，不拖垮整页。
+    private func load(force: Bool = false) async {
         guard !key.isEmpty, !loading else { return }
         loading = true; defer { loading = false }
+        if force { await TMDB.clearCache() }
         async let m = TMDB.popularMovies(key: key)
         async let t = TMDB.popularTV(key: key)
         movies = await m; shows = await t
+
+        var planned = DiscoverShelf.plan
+        for i in planned.indices {
+            if planned[i].id == "popular-movie" { planned[i].cards = movies }
+            if planned[i].id == "popular-tv" { planned[i].cards = shows }
+        }
+        shelves = planned
+
+        let pending = planned.filter { $0.cards.isEmpty }
+        let batchSize = 4
+        var cursor = 0
+        while cursor < pending.count {
+            let batch = Array(pending[cursor..<min(cursor + batchSize, pending.count)])
+            cursor += batch.count
+            await withTaskGroup(of: (String, [TMDBCard]).self) { group in
+                for shelf in batch {
+                    group.addTask { (shelf.id, await shelf.fetch(key: key)) }
+                }
+                for await (id, cards) in group {
+                    if let i = shelves.firstIndex(where: { $0.id == id }) {
+                        shelves[i].cards = cards
+                    }
+                }
+            }
+        }
     }
 
-    private func cardRow(title: String, cards: [TMDBCard]) -> some View {
+    private func cardRow(title: String, cards: [TMDBCard], style: ShelfStyle) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.title3.bold())
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(cards) { card in
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(cards, id: \.self) { card in
                         NavigationLink(value: card) {
                             VStack(alignment: .leading, spacing: 6) {
-                                AsyncImage(url: card.posterURL) { img in
+                                AsyncImage(url: style == .wide
+                                           ? (card.backdropURL ?? card.posterURL)
+                                           : card.posterURL) { img in
                                     img.resizable().scaledToFill()
                                 } placeholder: { Color.white.opacity(0.08) }
-                                .frame(width: 130, height: 190)
+                                .frame(width: style.width, height: style.height)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
-                                Text(card.title).font(.subheadline).lineLimit(1).frame(width: 130, alignment: .leading)
+                                Text(card.title).font(.subheadline).lineLimit(1)
+                                    .frame(width: style.width, alignment: .leading)
                                 Text("\(card.stars) \(String(format: "%.1f", card.voteAverage))")
                                     .font(.caption).foregroundStyle(.yellow)
                             }
@@ -89,6 +131,74 @@ struct DiscoverHome: View {
             }
         }
     }
+}
+
+/// 货架卡片尺寸：大竖卡 / 标准竖卡 / 横版剧照卡 / 小竖卡，错落但整齐。
+enum ShelfStyle {
+    case large, standard, wide, small
+    var width: CGFloat {
+        switch self {
+        case .large: return 160
+        case .standard: return 130
+        case .wide: return 220
+        case .small: return 104
+        }
+    }
+    var height: CGFloat {
+        switch self {
+        case .large: return 235
+        case .standard: return 190
+        case .wide: return 124
+        case .small: return 152
+        }
+    }
+}
+
+/// 一行分类货架：标题 + 尺寸 + 取数方式。plan 是发现页全部行序。
+struct DiscoverShelf: Identifiable {
+    var id: String
+    var title: String
+    var style: ShelfStyle
+    var cards: [TMDBCard] = []
+    var kind: Kind
+
+    enum Kind {
+        case trending, popularMovie, popularTV, nowPlaying, upcoming
+        case topMovie, topTV, airingToday, genre(Int)
+    }
+
+    func fetch(key: String) async -> [TMDBCard] {
+        switch kind {
+        case .trending: return await TMDB.trendingToday(key: key)
+        case .popularMovie: return await TMDB.popularMovies(key: key)
+        case .popularTV: return await TMDB.popularTV(key: key)
+        case .nowPlaying: return await TMDB.nowPlaying(key: key)
+        case .upcoming: return await TMDB.upcoming(key: key)
+        case .topMovie: return await TMDB.topRatedMovies(key: key)
+        case .topTV: return await TMDB.topRatedTV(key: key)
+        case .airingToday: return await TMDB.airingToday(key: key)
+        case .genre(let id): return await TMDB.genreMovies(key: key, genreID: id)
+        }
+    }
+
+    static let plan: [DiscoverShelf] = [
+        .init(id: "trending", title: "今日热门", style: .large, kind: .trending),
+        .init(id: "popular-movie", title: "热门电影", style: .standard, kind: .popularMovie),
+        .init(id: "popular-tv", title: "热门剧集", style: .standard, kind: .popularTV),
+        .init(id: "now-playing", title: "正在热映", style: .wide, kind: .nowPlaying),
+        .init(id: "upcoming", title: "即将上映", style: .wide, kind: .upcoming),
+        .init(id: "top-movie", title: "高分电影", style: .large, kind: .topMovie),
+        .init(id: "top-tv", title: "高分剧集", style: .standard, kind: .topTV),
+        .init(id: "airing-today", title: "今日播出", style: .standard, kind: .airingToday),
+        .init(id: "genre-action", title: "动作", style: .small, kind: .genre(28)),
+        .init(id: "genre-comedy", title: "喜剧", style: .small, kind: .genre(35)),
+        .init(id: "genre-romance", title: "爱情", style: .small, kind: .genre(10749)),
+        .init(id: "genre-scifi", title: "科幻", style: .small, kind: .genre(878)),
+        .init(id: "genre-animation", title: "动画", style: .small, kind: .genre(16)),
+        .init(id: "genre-mystery", title: "悬疑", style: .small, kind: .genre(9648)),
+        .init(id: "genre-horror", title: "恐怖", style: .small, kind: .genre(27)),
+        .init(id: "genre-drama", title: "剧情", style: .small, kind: .genre(18)),
+    ]
 }
 
 /// 背景轮播：每 8 秒切下一条；有预告直链静音循环播，没有海报缓慢缩放。

@@ -28,6 +28,23 @@ enum TMDB {
 
     static func popularMovies(key: String) async -> [TMDBCard] { await fetch(path: "/movie/popular", key: key, type: "movie") }
     static func popularTV(key: String) async -> [TMDBCard] { await fetch(path: "/tv/popular", key: key, type: "tv") }
+    static func trendingToday(key: String) async -> [TMDBCard] { await fetch(path: "/trending/all/day", key: key, type: nil) }
+    static func nowPlaying(key: String) async -> [TMDBCard] { await fetch(path: "/movie/now_playing", key: key, type: "movie") }
+    static func upcoming(key: String) async -> [TMDBCard] { await fetch(path: "/movie/upcoming", key: key, type: "movie") }
+    static func topRatedMovies(key: String) async -> [TMDBCard] { await fetch(path: "/movie/top_rated", key: key, type: "movie") }
+    static func topRatedTV(key: String) async -> [TMDBCard] { await fetch(path: "/tv/top_rated", key: key, type: "tv") }
+    static func airingToday(key: String) async -> [TMDBCard] { await fetch(path: "/tv/airing_today", key: key, type: "tv") }
+
+    /// 按类型发现（电影 genre id）：热门排序、至少 50 人评分，免得冷门片霸榜。
+    static func genreMovies(key: String, genreID: Int) async -> [TMDBCard] {
+        await fetch(path: "/discover/movie", key: key, type: "movie",
+                    extra: [("with_genres", String(genreID)),
+                            ("sort_by", "popularity.desc"),
+                            ("vote_count.gte", "50")])
+    }
+
+    /// 下拉刷新时清货架缓存，强制重拉。
+    static func clearCache() async { await ShelfCache.shared.clear() }
     static func search(key: String, keyword: String) async -> [TMDBCard] {
         await fetch(path: "/search/multi", key: key, type: nil, extra: [("query", keyword)])
     }
@@ -47,21 +64,29 @@ enum TMDB {
 
     private static func fetch(path: String, key: String, type: String?,
                               extra: [(String, String)] = []) async -> [TMDBCard] {
-        guard !key.isEmpty, let obj = await raw(path: path, key: key, extra: extra) else { return [] }
+        guard !key.isEmpty else { return [] }
+        // 货架缓存 30 分钟：发现页十几行，4G 下别每次进页全量重拉；
+        // 搜索不走缓存（query 每次不同，缓存了也用不上还占地方）。
+        let cacheKey = path + "?" + extra.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
+        let useCache = !path.hasPrefix("/search")
+        if useCache, let hit = await ShelfCache.shared.get(cacheKey) { return hit }
+        guard let obj = await raw(path: path, key: key, extra: extra) else { return [] }
         let results = (obj["results"] as? [[String: Any]]) ?? []
-        return results.compactMap { r in
+        let cards: [TMDBCard] = results.compactMap { r in
             let media = type ?? (r["media_type"] as? String) ?? "movie"
             guard media == "movie" || media == "tv" else { return nil }
             let title = (r["title"] as? String) ?? (r["name"] as? String) ?? ""
             guard !title.isEmpty else { return nil }
             let date = (r["release_date"] as? String) ?? (r["first_air_date"] as? String) ?? ""
-            return TMDBCard(id: (r["id"] as? Int) ?? 0, mediaType: media, title: title,
+            return TMDBCard(id: (r["id"] as? NSNumber)?.intValue ?? 0, mediaType: media, title: title,
                             overview: (r["overview"] as? String) ?? "",
                             posterPath: r["poster_path"] as? String,
                             backdropPath: r["backdrop_path"] as? String,
-                            voteAverage: (r["vote_average"] as? Double) ?? 0,
+                            voteAverage: (r["vote_average"] as? NSNumber)?.doubleValue ?? 0,
                             year: String(date.prefix(4)))
         }
+        if useCache, !cards.isEmpty { await ShelfCache.shared.set(cacheKey, cards) }
+        return cards
     }
 
     private static func raw(path: String, key: String, extra: [(String, String)] = []) async -> [String: Any]? {
@@ -75,4 +100,16 @@ enum TMDB {
         guard let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
+}
+
+/// 货架结果内存缓存：30 分钟有效，失败（空结果）不缓存，下次进页重试。
+actor ShelfCache {
+    static let shared = ShelfCache()
+    private var store: [String: (Date, [TMDBCard])] = [:]
+    func get(_ key: String) -> [TMDBCard]? {
+        guard let hit = store[key], Date().timeIntervalSince(hit.0) < 1800 else { return nil }
+        return hit.1
+    }
+    func set(_ key: String, _ cards: [TMDBCard]) { store[key] = (Date(), cards) }
+    func clear() { store.removeAll() }
 }
