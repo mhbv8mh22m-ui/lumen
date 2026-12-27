@@ -349,7 +349,11 @@ struct NowPlayingView: View {
     /// 无用线；全测完无可用才退待解析线；全不可用不选。
     private func recomputeDefaultLine(_ item: VodItem) {
         guard !userPickedLine else { return }
-        let okLines = item.lines.compactMap { line -> (PlayLine, Int)? in
+        // 只把 m3u8 默认：有 m3u8 线只在 m3u8 里选
+        // 可用最快；没有 m3u8 才退其他可用线。
+        let hasM3U8 = item.lines.contains { $0.isM3U8 }
+        let pool = item.lines.filter { !hasM3U8 || $0.isM3U8 }
+        let okLines = pool.compactMap { line -> (PlayLine, Int)? in
             if case .ok(let ms) = lineStates[line.id] ?? .probing { return (line, ms) }
             return nil
         }.sorted { $0.1 < $1.1 }
@@ -360,13 +364,15 @@ struct NowPlayingView: View {
             }
             return
         }
-        if lineStates.values.contains(.probing) { return }
-        if let pending = item.lines.first(where: { lineStates[$0.id] == .pending }) {
+        if pool.contains(where: { lineStates[$0.id] == .probing }) { return }
+        if let pending = pool.first(where: { lineStates[$0.id] == .pending }) {
             selectedLineId = pending.id
             status = "选一条线路播放"
         } else if !item.lines.isEmpty {
             selectedLineId = nil
-            status = "线路都测不通 · 返回换源"
+            status = hasM3U8
+                ? "m3u8 线路测不通 · 手动选其他线路或返回换源"
+                : "线路都测不通 · 返回换源"
         }
     }
 
@@ -417,8 +423,13 @@ struct NowPlayingView: View {
             status = sources.isEmpty ? "正在找源，找到点源播放" : "先选下面一个源"
             return
         }
+        let hasM3U8 = picked.lines.contains { $0.isM3U8 }
+        func isOK(_ line: PlayLine) -> Bool {
+            if case .ok = lineStates[line.id] ?? .probing { return true }
+            return false
+        }
         let best = picked.lines.first { $0.id == selectedLineId }
-            ?? picked.lines.first { if case .ok = lineStates[$0.id] ?? .probing { return true }; return false }
+            ?? picked.lines.first { (!hasM3U8 || $0.isM3U8) && isOK($0) }
         guard let line = best, let ep = resumeEpisode(line) ?? line.episodes.first else {
             status = lineStates.values.contains(.probing)
                 ? "正在测速，等可用线路出来再播"

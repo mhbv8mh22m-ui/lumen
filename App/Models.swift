@@ -38,6 +38,13 @@ struct PlayLine: Identifiable, Codable, Hashable {
     var id = UUID()
     var name: String
     var episodes: [Episode]
+    /// m3u8 线：线路名含 m3u8 或首集地址是 .m3u8。
+    /// 默认选线只认它（dytt 类测可用实际播不了，
+    /// 2026-12-27 用户定只把 m3u8 默认）。
+    var isM3U8: Bool {
+        name.lowercased().contains("m3u8")
+            || (episodes.first?.url.lowercased().contains(".m3u8") ?? false)
+    }
 }
 
 struct Episode: Identifiable, Codable, Hashable {

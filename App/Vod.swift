@@ -230,7 +230,9 @@ struct VodDetail: View {
                     if !hasDefaultLine && !item.lines.isEmpty {
                         Text(lineStates.values.contains(.probing)
                              ? "正在测速线路，选到可用线后显示选集"
-                             : "线路都测不通，换个源试试")
+                             : (item.lines.contains { $0.isM3U8 }
+                                ? "m3u8 线路测不通，手动选其他线路或换个源"
+                                : "线路都测不通，换个源试试"))
                             .foregroundStyle(.secondary)
                     } else if item.lines.indices.contains(lineIndex) {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 10)], spacing: 10) {
@@ -288,21 +290,27 @@ struct VodDetail: View {
 
     private func recomputeDefaultLine() {
         guard !userPickedLine else { return }
+        // 只把 m3u8 默认：有 m3u8 线就只在 m3u8 里选
+        // （可用最快，设置关键词只在 m3u8 里优先）；
+        // 没有 m3u8 才退其他可用线。dytt 类测可用实际
+        // 播不了，不作默认。
+        let hasM3U8 = item.lines.contains { $0.isM3U8 }
+        let pool = item.lines.indices.filter { !hasM3U8 || item.lines[$0].isM3U8 }
         let kw = store.settings.defaultLineKeyword
         if !kw.isEmpty,
-           let i = item.lines.firstIndex(where: { $0.name.contains(kw) }),
+           let i = pool.first(where: { item.lines[$0].name.contains(kw) }),
            case .ok = lineStates[item.lines[i].id] ?? .probing {
             lineIndex = i; hasDefaultLine = true; return
         }
-        let ok = item.lines.indices.compactMap { i -> (Int, Int)? in
+        let ok = pool.compactMap { i -> (Int, Int)? in
             if case .ok(let ms) = lineStates[item.lines[i].id] ?? .probing { return (i, ms) }
             return nil
         }.sorted { $0.1 < $1.1 }
         if let best = ok.first {
             lineIndex = best.0; hasDefaultLine = true; return
         }
-        if lineStates.values.contains(.probing) { return }
-        if let i = item.lines.firstIndex(where: { lineStates[$0.id] == .pending }) {
+        if pool.contains(where: { lineStates[item.lines[$0].id] == .probing }) { return }
+        if let i = pool.first(where: { lineStates[item.lines[$0].id] == .pending }) {
             lineIndex = i; hasDefaultLine = true
         } else {
             hasDefaultLine = false
