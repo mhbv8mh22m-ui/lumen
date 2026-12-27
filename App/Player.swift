@@ -419,20 +419,38 @@ struct PlayerLayerView: UIViewRepresentable {
     final class LayerView: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // 层永远等于视图 bounds，完整画面 resizeAspect 不裁切。
+            playerLayer.frame = bounds
+            playerLayer.videoGravity = .resizeAspect
+        }
     }
 
     func makeUIView(context: Context) -> LayerView {
         let view = LayerView()
         view.backgroundColor = .black
+        view.contentMode = .scaleAspectFit
+        view.clipsToBounds = true
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspect
         return view
     }
 
     func updateUIView(_ view: LayerView, context: Context) {
+        view.playerLayer.videoGravity = .resizeAspect
         if view.playerLayer.player !== player {
             view.playerLayer.player = player
         }
+        view.setNeedsLayout()
+    }
+
+    // 严格按 SwiftUI 给的尺寸（竖屏 16:9 区），不取视频原始尺寸放大。
+    func sizeThatFits(_ proposal: ProposedViewSize,
+                      uiView: LayerView,
+                      context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0,
+               height: proposal.height ?? 0)
     }
 }
 #endif

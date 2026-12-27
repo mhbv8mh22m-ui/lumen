@@ -55,6 +55,7 @@ struct NowPlayingView: View {
                 }
                 introSection
             }
+            .frame(maxWidth: .infinity)
         }
         .background(Theme.deepSea)
         .navigationTitle(card.title)
@@ -73,6 +74,7 @@ struct NowPlayingView: View {
             AsyncImage(url: card.backdropURL ?? card.posterURL) { img in
                 img.resizable().scaledToFill()
             } placeholder: { Color.white.opacity(0.08) }
+            .frame(maxWidth: .infinity)
             .frame(height: 300)
             .clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.55)],
@@ -90,7 +92,7 @@ struct NowPlayingView: View {
             .accessibilityLabel("播放")
             VStack(alignment: .leading, spacing: 4) {
                 Spacer()
-                Text(card.title).font(.title.bold()).lineLimit(2)
+                Text(card.title).font(.title.bold()).lineLimit(2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     if !card.year.isEmpty { Text(card.year) }
                     if card.voteAverage > 0 {
@@ -105,7 +107,9 @@ struct NowPlayingView: View {
             .padding(18)
             .frame(height: 300)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: 300)
+        .clipped()
     }
 
     private var statusBar: some View {
@@ -145,19 +149,19 @@ struct NowPlayingView: View {
             ForEach(sources) { source in
                 Button { pickSource(source) } label: {
                     HStack(spacing: 10) {
-                        Text(source.siteName).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(source.siteName).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).layoutPriority(1)
                         Spacer(minLength: 8)
                         if let label = Self.resolutionLabel(source.remarks ?? "") {
                             Text(label).font(.caption.bold())
                                 .padding(.horizontal, 7).padding(.vertical, 2)
                                 .background(.white.opacity(0.14), in: Capsule())
                         } else if let r = source.remarks, !r.isEmpty {
-                            Text(r).font(.footnote).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                            Text(r).font(.footnote).foregroundStyle(.white.opacity(0.8)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 120, alignment: .trailing)
                         }
                         Image(systemName: "chevron.right").font(.footnote.bold())
                             .foregroundStyle(.white.opacity(0.5))
                     }
-                    .padding(.horizontal, 18).frame(height: 48)
+                    .padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -186,7 +190,7 @@ struct NowPlayingView: View {
                 Button { pickLine(line, in: item) } label: {
                     HStack(spacing: 10) {
                         Circle().fill(state.color).frame(width: 9, height: 9)
-                        Text(line.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(line.name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).layoutPriority(1)
                         if let label = Self.resolutionLabel(line.name + " " + (line.episodes.first?.url ?? "")) {
                             Text(label).font(.caption.bold())
                                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -204,7 +208,7 @@ struct NowPlayingView: View {
                         Text(state.label).font(.footnote.weight(.semibold))
                             .foregroundStyle(state.color)
                     }
-                    .padding(.horizontal, 18).frame(height: 48)
+                    .padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 48)
                     .background(line.id == selectedLineId ? Color.white.opacity(0.10) : .clear)
                     .opacity(state == .bad ? 0.45 : 1)
                     .contentShape(Rectangle())
