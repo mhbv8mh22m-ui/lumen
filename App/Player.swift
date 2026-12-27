@@ -57,6 +57,9 @@ struct PlayerView: View {
     @State private var rate = 1.0
     @State private var uiObserver: Any?
     @State private var hideTask: Task<Void, Never>?
+    @State private var locked = false
+    @State private var waitSeconds = 0
+    @State private var hasFrame = false
 
     var body: some View {
         GeometryReader { geo in
@@ -67,12 +70,27 @@ struct PlayerView: View {
                 // 自定义中文控件，不用系统英文控件。
                 PlayerLayerView(player: player)
                     .ignoresSafeArea()
+                    .onTapGesture(count: 2) { location in
+                        if !locked, !request.isLive {
+                            seek(by: location.x < geo.size.width / 2 ? -10 : 10)
+                        }
+                    }
                     .onTapGesture { pokeControls() }
                 #else
                 VideoPlayer(player: player).ignoresSafeArea()
                 #endif
             }
-            else if failed {
+            if player != nil, !hasFrame, !failed {
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                    Text(waitSeconds > 0 ? "正在加载画面 · \(waitSeconds) 秒" : "正在加载画面")
+                        .foregroundStyle(.white)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(18)
+                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 16))
+            }
+            if failed {
                 VStack(spacing: 12) {
                     Text("这条线播不出来").foregroundStyle(.white)
                     Button("重试") { start() }.buttonStyle(.borderedProminent)
@@ -117,6 +135,13 @@ struct PlayerView: View {
                                 .font(.subheadline.weight(.semibold))
                         }
                         Spacer()
+                        Button {
+                            locked.toggle()
+                            pokeControls()
+                        } label: {
+                            Image(systemName: locked ? "lock.fill" : "lock.open.fill")
+                        }
+                        .accessibilityLabel(locked ? "解锁" : "锁定")
                         Button {
                             OrientationController.request(
                                 landscape: !isLandscape)
@@ -275,10 +300,26 @@ struct PlayerView: View {
         }
         pokeControls()
         #endif
+        hasFrame = false
+        waitSeconds = 0
         p.play()
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
-            if player === p, p.currentItem?.status == .failed { failed = true }
+            for second in 1...10 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard player === p else { return }
+                waitSeconds = second
+                if p.currentItem?.status == .failed {
+                    failed = true
+                    return
+                }
+                if p.rate > 0, p.currentTime().seconds > 0 {
+                    hasFrame = true
+                    return
+                }
+            }
+            if player === p, !hasFrame {
+                failed = true
+            }
         }
     }
 

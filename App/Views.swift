@@ -10,6 +10,7 @@ struct RootView: View {
             LiveHome().tabItem { Label("直播", systemImage: "tv") }
             MineHome().tabItem { Label("我的", systemImage: "gearshape") }
         }
+        .tint(Color(red: 0.95, green: 0.78, blue: 0.42))
         .preferredColorScheme(.dark)
     }
 }
