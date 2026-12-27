@@ -41,11 +41,24 @@ struct DiscoverHome: View {
                             }
                         } else {
                             if let hero = backdrop.indices.contains(bgIndex) ? backdrop[bgIndex] : nil {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(hero.title).font(.largeTitle.bold()).lineLimit(2)
-                                    Text("\(hero.year)  \(hero.stars)  \(String(format: "%.1f", hero.voteAverage))")
-                                        .foregroundStyle(.yellow)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(hero.title)
+                                        .font(.system(.largeTitle, design: .serif).weight(.bold))
+                                        .lineLimit(2)
+                                    if hero.voteAverage > 0 {
+                                        Text("\(hero.year)  ★ \(String(format: "%.1f", hero.voteAverage))")
+                                            .foregroundStyle(Theme.gold)
+                                            .font(.headline)
+                                    }
                                     Text(hero.overview).lineLimit(3).foregroundStyle(.white.opacity(0.85))
+                                    NavigationLink(value: hero) {
+                                        Label("找片源播放", systemImage: "play.fill")
+                                            .font(.headline.weight(.bold))
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 22).padding(.vertical, 12)
+                                            .background(.white, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                                 .frame(maxWidth: 640, alignment: .leading)
                                 .padding(.top, 120)
@@ -65,7 +78,7 @@ struct DiscoverHome: View {
             .onSubmit(of: .search) { Task { results = await TMDB.search(key: key, keyword: keyword); searchedKeyword = keyword } }
             .task(id: key) { await load() }
             .refreshable { await load(force: true) }
-            .navigationDestination(for: TMDBCard.self) { DiscoverDetail(card: $0) }
+            .navigationDestination(for: TMDBCard.self) { NowPlayingView(card: $0) }
         }
     }
 
@@ -107,6 +120,7 @@ struct DiscoverHome: View {
 
     private func cardRow(title: String, cards: [TMDBCard], style: ShelfStyle) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            // 货架垫实底，不透大图，字不糊。
             Text(title).font(.title3.bold())
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
@@ -130,6 +144,8 @@ struct DiscoverHome: View {
                 }
             }
         }
+        .padding(14)
+        .background(Theme.shelf.opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 

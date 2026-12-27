@@ -264,8 +264,10 @@ struct SettingsView: View {
                 #if os(iOS)
                 Slider(value: $store.settings.bufferSeconds, in: 2...30, step: 1)
                 #else
-                Stepper("预缓冲 \(Int(store.settings.bufferSeconds)) 秒",
-                        value: $store.settings.bufferSeconds, in: 2...30, step: 1)
+                HStack(spacing: 16) {
+                    Button("-") { store.settings.bufferSeconds = max(2, store.settings.bufferSeconds - 1) }
+                    Button("+") { store.settings.bufferSeconds = min(30, store.settings.bufferSeconds + 1) }
+                }
                 #endif
                 TextField("默认线路名包含（留空不指定）", text: $store.settings.defaultLineKeyword)
             }

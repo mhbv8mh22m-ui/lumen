@@ -2,17 +2,73 @@ import SwiftUI
 
 /// Tab 顺序：发现 → 点播 → 直播 → 我的。
 /// 源管理做页面内按钮，不单独加 Tab；粘贴入口在点播/直播页的 +，管理统一收进「我的」。
+enum Theme {
+    static let deepSea = Color(red: 0.03, green: 0.13, blue: 0.15)
+    static let statusBar = Color(red: 0.05, green: 0.20, blue: 0.23)
+    static let gold = Color(red: 0.95, green: 0.78, blue: 0.42)
+    static let shelf = Color(red: 0.04, green: 0.07, blue: 0.10)
+}
+
+/// Muse One 底栏皮：单层胶囊浮动底栏，选中金字；tvOS 用系统 Tab。
 struct RootView: View {
+    @State private var tab = 0
     var body: some View {
+        #if os(tvOS)
         TabView {
             DiscoverHome().tabItem { Label("发现", systemImage: "sparkles") }
             VodHome().tabItem { Label("点播", systemImage: "film") }
             LiveHome().tabItem { Label("直播", systemImage: "tv") }
             MineHome().tabItem { Label("我的", systemImage: "gearshape") }
         }
-        .tint(Color(red: 0.95, green: 0.78, blue: 0.42))
+        .tint(Theme.gold)
         .preferredColorScheme(.dark)
+        #else
+        ZStack(alignment: .bottom) {
+            TabView(selection: $tab) {
+                DiscoverHome().tag(0)
+                VodHome().tag(1)
+                LiveHome().tag(2)
+                MineHome().tag(3)
+            }
+            .toolbar(.hidden, for: .tabBar)
+            capsuleBar
+                .padding(.horizontal, 28)
+                .padding(.bottom, 14)
+        }
+        .tint(Theme.gold)
+        .preferredColorScheme(.dark)
+        #endif
     }
+
+    #if !os(tvOS)
+    private var capsuleBar: some View {
+        HStack(spacing: 4) {
+            barItem(0, "发现", "sparkles")
+            barItem(1, "点播", "film")
+            barItem(2, "直播", "tv")
+            barItem(3, "我的", "gearshape")
+        }
+        .padding(6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+    }
+
+    private func barItem(_ index: Int, _ title: String, _ icon: String) -> some View {
+        Button { tab = index } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.system(size: 19, weight: .semibold))
+                Text(title).font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(tab == index ? Theme.gold : .white.opacity(0.75))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .background(tab == index ? Color.white.opacity(0.14) : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
 }
 
 /// 大背景海报墙风格：全屏模糊背景 + 毛玻璃前景卡。

@@ -179,9 +179,31 @@ struct VodDetail: View {
                         Text(intro).foregroundStyle(.white.opacity(0.9))
                     }
                     if item.lines.count > 1 {
-                        Picker("线路", selection: $lineIndex) {
-                            ForEach(item.lines.indices, id: \.self) { Text(item.lines[$0].name).tag($0) }
-                        }.pickerStyle(.segmented)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("线路").font(.headline.weight(.bold))
+                                .padding(.vertical, 8)
+                            ForEach(item.lines.indices, id: \.self) { i in
+                                Button { lineIndex = i } label: {
+                                    HStack(spacing: 10) {
+                                        Circle().fill(i == lineIndex ? Color.green : .gray)
+                                            .frame(width: 9, height: 9)
+                                        Text(item.lines[i].name)
+                                            .font(.subheadline.weight(.semibold)).lineLimit(1)
+                                        if let label = NowPlayingView.resolutionLabel(
+                                            item.lines[i].name + " " + (item.lines[i].episodes.first?.url ?? "")) {
+                                            Text(label).font(.caption.bold())
+                                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                                .background(.white.opacity(0.14), in: Capsule())
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text("共\(item.lines[i].episodes.count)集")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    .frame(height: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                     if item.lines.indices.contains(lineIndex) {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 10)], spacing: 10) {

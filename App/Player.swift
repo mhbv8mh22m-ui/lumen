@@ -92,8 +92,11 @@ struct PlayerView: View {
             }
             if failed {
                 VStack(spacing: 12) {
-                    Text("这条线播不出来").foregroundStyle(.white)
-                    Button("重试") { start() }.buttonStyle(.borderedProminent)
+                    Text("这条线路播不了").foregroundStyle(.white)
+                    HStack(spacing: 14) {
+                        Button("重试") { start() }.buttonStyle(.borderedProminent)
+                        Button("换一条线路") { dismiss() }.buttonStyle(.bordered)
+                    }
                 }
             } else { ProgressView().tint(.white) }
             #if os(iOS)

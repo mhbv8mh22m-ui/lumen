@@ -38,6 +38,21 @@ return $0.bestScore > $1.bestScore
 }
 }
 
+/// 分波搜源：每源返回实时回调进度，先到先露，慢源不堵快源。
+@MainActor
+static func searchWave(sites: [Site], keyword: String,
+                       onProgress: @escaping (Int, [VodItem]) -> Void) async {
+var done = 0
+await withTaskGroup(of: [VodItem].self) { group in
+for site in sites { group.addTask { await search(site: site, keyword: keyword)}}
+for await items in group {
+if Task.isCancelled { group.cancelAll(); return }
+done += 1
+onProgress(done, items.filter { normalize($0.name).contains(normalize(keyword)) || normalize(keyword).contains(normalize($0.name))})
+}
+}
+}
+
 static func normalize(_ name: String) -> String {
 name.lowercased().filter { !$0.isWhitespace && !"·-_:：()（）[]".contains($0)}
 }
@@ -57,7 +72,7 @@ var items = c.queryItems ?? []
 items.append(contentsOf: query.map { URLQueryItem(name: $0.0, value: $0.1)})
 c.queryItems = items
 guard let url = c.url else { return ([], [])}
-var req = URLRequest(url: url, timeoutInterval: 8)
+var req = URLRequest(url: url, timeoutInterval: 6)
 req.setValue(site.userAgent.isEmpty ? "Mozilla/5.0" : site.userAgent, forHTTPHeaderField: "User-Agent")
 if !site.referer.isEmpty { req.setValue(site.referer, forHTTPHeaderField: "Referer")}
 guard let (data, _) = try? await URLSession.shared.data(for: req),
