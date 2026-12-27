@@ -151,6 +151,10 @@ struct VodDetail: View {
     @State var item: VodItem
     @State private var lineIndex = 0
     @State private var play: PlayRequest?
+    @State private var lineStates: [UUID: NowPlayingView.LineState] = [:]
+    @State private var hasDefaultLine = false   // 探测选出可用线前不露选集
+    @State private var userPickedLine = false
+    @State private var probeTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -183,9 +187,15 @@ struct VodDetail: View {
                             Text("线路").font(.headline.weight(.bold))
                                 .padding(.vertical, 8)
                             ForEach(item.lines.indices, id: \.self) { i in
-                                Button { lineIndex = i } label: {
+                                let state = lineStates[item.lines[i].id] ?? .probing
+                                Button {
+                                    if state == .bad { return }
+                                    userPickedLine = true
+                                    hasDefaultLine = true
+                                    lineIndex = i
+                                } label: {
                                     HStack(spacing: 10) {
-                                        Circle().fill(i == lineIndex ? Color.green : .gray)
+                                        Circle().fill(state.color)
                                             .frame(width: 9, height: 9)
                                         Text(item.lines[i].name)
                                             .font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -195,17 +205,34 @@ struct VodDetail: View {
                                                 .padding(.horizontal, 7).padding(.vertical, 2)
                                                 .background(.white.opacity(0.14), in: Capsule())
                                         }
+                                        if hasDefaultLine && i == lineIndex {
+                                            Text("已选").font(.caption.bold())
+                                                .foregroundStyle(.black)
+                                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                                .background(Theme.gold, in: Capsule())
+                                        }
                                         Spacer(minLength: 8)
                                         Text("共\(item.lines[i].episodes.count)集")
                                             .font(.footnote).foregroundStyle(.secondary)
+                                        Text(state.label)
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(state.color)
                                     }
                                     .frame(height: 44).contentShape(Rectangle())
+                                    .background(hasDefaultLine && i == lineIndex
+                                                ? Color.white.opacity(0.10) : .clear)
+                                    .opacity(state == .bad ? 0.45 : 1)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
-                    if item.lines.indices.contains(lineIndex) {
+                    if !hasDefaultLine && !item.lines.isEmpty {
+                        Text(lineStates.values.contains(.probing)
+                             ? "正在测速线路，选到可用线后显示选集"
+                             : "线路都测不通，换个源试试")
+                            .foregroundStyle(.secondary)
+                    } else if item.lines.indices.contains(lineIndex) {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 10)], spacing: 10) {
                             ForEach(item.lines[lineIndex].episodes) { ep in
                                 Button(ep.name) { playEpisode(ep) }
@@ -227,8 +254,58 @@ struct VodDetail: View {
                let full = await CMS.detail(site: site, vodId: item.vodId) {
                 item = full
             }
-            let kw = store.settings.defaultLineKeyword
-            if !kw.isEmpty, let i = item.lines.firstIndex(where: { $0.name.contains(kw) }) { lineIndex = i }
+            probeLines()
+        }
+        .onDisappear { probeTask?.cancel() }
+    }
+
+    /// 线路探测后默认切最快可用线（设置关键词线可用时优先它），
+    /// 不默认第一条无用线；用户亲手选过不再自动切。
+    private func probeLines() {
+        guard !item.lines.isEmpty else { return }
+        lineStates = Dictionary(uniqueKeysWithValues:
+            item.lines.map { ($0.id, NowPlayingView.LineState.probing) })
+        probeTask?.cancel()
+        let lines = item.lines
+        probeTask = Task {
+            for chunk in stride(from: 0, to: lines.count, by: 4) {
+                if Task.isCancelled { return }
+                let batch = Array(lines[chunk..<min(chunk + 4, lines.count)])
+                await withTaskGroup(of: (UUID, NowPlayingView.LineState).self) { group in
+                    for line in batch {
+                        group.addTask { (line.id, await NowPlayingView.probe(line.episodes.first?.url ?? "")) }
+                    }
+                    for await (id, state) in group {
+                        if !Task.isCancelled {
+                            lineStates[id] = state
+                            recomputeDefaultLine()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func recomputeDefaultLine() {
+        guard !userPickedLine else { return }
+        let kw = store.settings.defaultLineKeyword
+        if !kw.isEmpty,
+           let i = item.lines.firstIndex(where: { $0.name.contains(kw) }),
+           case .ok = lineStates[item.lines[i].id] ?? .probing {
+            lineIndex = i; hasDefaultLine = true; return
+        }
+        let ok = item.lines.indices.compactMap { i -> (Int, Int)? in
+            if case .ok(let ms) = lineStates[item.lines[i].id] ?? .probing { return (i, ms) }
+            return nil
+        }.sorted { $0.1 < $1.1 }
+        if let best = ok.first {
+            lineIndex = best.0; hasDefaultLine = true; return
+        }
+        if lineStates.values.contains(.probing) { return }
+        if let i = item.lines.firstIndex(where: { lineStates[$0.id] == .pending }) {
+            lineIndex = i; hasDefaultLine = true
+        } else {
+            hasDefaultLine = false
         }
     }
 

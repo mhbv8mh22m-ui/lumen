@@ -60,16 +60,24 @@ struct PlayerView: View {
     @State private var locked = false
     @State private var waitSeconds = 0
     @State private var hasFrame = false
+    @State private var isBuffering = false
+    @State private var wantsPlay = true
 
     var body: some View {
         GeometryReader { geo in
+        let landscape = geo.size.width > geo.size.height
+        // 竖屏 16:9 居中不拉满黑边，横屏铺满，跟随方向切换。
+        let videoWidth = geo.size.width
+        let videoHeight = landscape ? geo.size.height : geo.size.width * 9 / 16
         ZStack {
             Color.black.ignoresSafeArea()
             if let player {
                 #if os(iOS)
                 // 自定义中文控件，不用系统英文控件。
                 PlayerLayerView(player: player)
-                    .ignoresSafeArea()
+                    .frame(width: videoWidth, height: videoHeight)
+                    .clipped()
+                    .ignoresSafeArea(edges: landscape ? .all : [])
                     .onTapGesture(count: 2) { location in
                         if !locked, !request.isLive {
                             seek(by: location.x < geo.size.width / 2 ? -10 : 10)
@@ -80,10 +88,11 @@ struct PlayerView: View {
                 VideoPlayer(player: player).ignoresSafeArea()
                 #endif
             }
-            if player != nil, !hasFrame, !failed {
+            if player != nil, !failed, !hasFrame || isBuffering {
                 VStack(spacing: 10) {
                     ProgressView().tint(.white)
-                    Text(waitSeconds > 0 ? "正在加载画面 · \(waitSeconds) 秒" : "正在加载画面")
+                    Text(hasFrame ? "正在缓冲…"
+                         : (waitSeconds > 0 ? "正在加载画面 · \(waitSeconds) 秒" : "正在加载画面"))
                         .foregroundStyle(.white)
                         .font(.subheadline.weight(.semibold))
                 }
@@ -98,7 +107,7 @@ struct PlayerView: View {
                         Button("换一条线路") { dismiss() }.buttonStyle(.bordered)
                     }
                 }
-            } else { ProgressView().tint(.white) }
+            }
             #if os(iOS)
             if player != nil, showControls {
                 VStack {
@@ -251,12 +260,14 @@ struct PlayerView: View {
         .statusBarHidden(isLandscape)
         #endif
         .onAppear {
+            store.hideCapsuleBar = true
             #if os(iOS)
             OrientationController.setPlayerActive(true)
             #endif
             start()
         }
         .onDisappear {
+            store.hideCapsuleBar = false
             teardown()
             #if os(iOS)
             OrientationController.setPlayerActive(false)
@@ -289,6 +300,8 @@ struct PlayerView: View {
             }
         }
         isPlaying = true
+        wantsPlay = true
+        isBuffering = false
         rate = 1.0
         currentSeconds = request.resumeAt
         durationSeconds = 0
@@ -300,28 +313,39 @@ struct PlayerView: View {
             let dur = p.currentItem?.duration.seconds ?? 0
             durationSeconds = dur.isFinite ? dur : 0
             isPlaying = p.rate > 0
+            if p.timeControlStatus == .playing { hasFrame = true }
+            isBuffering = hasFrame && wantsPlay
+                && (p.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                    || (p.currentItem?.isPlaybackBufferEmpty == true
+                        && p.currentItem?.isPlaybackLikelyToKeepUp == false))
         }
         pokeControls()
         #endif
         hasFrame = false
+        isBuffering = false
         waitSeconds = 0
         p.play()
         Task { @MainActor in
-            for second in 1...10 {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            for tick in 1...40 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
                 guard player === p else { return }
-                waitSeconds = second
+                waitSeconds = tick / 4
                 if p.currentItem?.status == .failed {
                     failed = true
+                    isBuffering = false
                     return
                 }
-                if p.rate > 0, p.currentTime().seconds > 0 {
+                if p.timeControlStatus == .playing
+                    || (p.currentItem?.status == .readyToPlay
+                        && (p.rate > 0 || p.currentTime().seconds > 0.1)) {
                     hasFrame = true
+                    isBuffering = false
                     return
                 }
             }
             if player === p, !hasFrame {
                 failed = true
+                isBuffering = false
             }
         }
     }
@@ -339,8 +363,8 @@ struct PlayerView: View {
 
     private func togglePlay() {
         guard let player else { return }
-        if isPlaying { player.pause() }
-        else { player.rate = Float(rate) }
+        if isPlaying { player.pause(); wantsPlay = false; isBuffering = false }
+        else { player.rate = Float(rate); wantsPlay = true }
         isPlaying.toggle()
         pokeControls()
     }

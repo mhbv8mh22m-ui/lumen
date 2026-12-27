@@ -15,6 +15,8 @@ struct NowPlayingView: View {
     @State private var remainingSites: [Site] = []
     @State private var picked: VodItem?
     @State private var lineStates: [UUID: LineState] = [:]
+    @State private var selectedLineId: UUID?   // 默认线：探测完自动切到可用线
+    @State private var userPickedLine = false
     @State private var status = "选一个源播放"
     @State private var play: PlayRequest?
     @State private var searchTask: Task<Void, Never>?
@@ -190,6 +192,12 @@ struct NowPlayingView: View {
                                 .padding(.horizontal, 7).padding(.vertical, 2)
                                 .background(.white.opacity(0.14), in: Capsule())
                         }
+                        if line.id == selectedLineId {
+                            Text("已选").font(.caption.bold())
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Theme.gold, in: Capsule())
+                        }
                         Spacer(minLength: 8)
                         Text("共\(line.episodes.count)集").font(.footnote)
                             .foregroundStyle(.white.opacity(0.7))
@@ -197,6 +205,7 @@ struct NowPlayingView: View {
                             .foregroundStyle(state.color)
                     }
                     .padding(.horizontal, 18).frame(height: 48)
+                    .background(line.id == selectedLineId ? Color.white.opacity(0.10) : .clear)
                     .opacity(state == .bad ? 0.45 : 1)
                     .contentShape(Rectangle())
                 }
@@ -209,7 +218,7 @@ struct NowPlayingView: View {
 
     private func episodeSection(_ item: VodItem) -> some View {
         Group {
-            if let line = item.lines.first(where: { lineStates[$0.id] != .bad }) ?? item.lines.first {
+            if let line = item.lines.first(where: { $0.id == selectedLineId }) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("选集 · \(line.name)").font(.headline.weight(.bold))
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 10)], spacing: 10) {
@@ -223,6 +232,12 @@ struct NowPlayingView: View {
                 }
                 .padding(18)
                 .foregroundStyle(.white)
+            } else if !item.lines.isEmpty {
+                Text(lineStates.values.contains(.probing)
+                     ? "正在测速线路，选到可用线后显示选集"
+                     : "线路都测不通 · 返回换源")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                    .padding(18)
             }
         }
     }
@@ -279,7 +294,9 @@ struct NowPlayingView: View {
     private func pickSource(_ source: VodItem) {
         searchTask?.cancel()
         searching = false
-        status = "选一条线路播放"
+        selectedLineId = nil
+        userPickedLine = false
+        status = "正在测速线路…"
         Task {
             var full = source
             if full.lines.isEmpty,
@@ -296,6 +313,8 @@ struct NowPlayingView: View {
         probeTask?.cancel()
         picked = nil
         lineStates = [:]
+        selectedLineId = nil
+        userPickedLine = false
         status = "选一个源播放"
     }
 
@@ -312,14 +331,42 @@ struct NowPlayingView: View {
                         group.addTask { (line.id, await Self.probe(line.episodes.first?.url ?? "")) }
                     }
                     for await (id, state) in group {
-                        if !Task.isCancelled { lineStates[id] = state }
+                        if !Task.isCancelled {
+                            lineStates[id] = state
+                            recomputeDefaultLine(item)
+                        }
                     }
                 }
             }
         }
     }
 
-    private static func probe(_ urlString: String) async -> LineState {
+    /// 探测完自动切默认线：最快可用线优先；还没可用线且测速未完不乱选
+    /// 无用线；全测完无可用才退待解析线；全不可用不选。
+    private func recomputeDefaultLine(_ item: VodItem) {
+        guard !userPickedLine else { return }
+        let okLines = item.lines.compactMap { line -> (PlayLine, Int)? in
+            if case .ok(let ms) = lineStates[line.id] ?? .probing { return (line, ms) }
+            return nil
+        }.sorted { $0.1 < $1.1 }
+        if let best = okLines.first {
+            if selectedLineId != best.0.id {
+                selectedLineId = best.0.id
+                status = "已选可用线路 · \(best.0.name)"
+            }
+            return
+        }
+        if lineStates.values.contains(.probing) { return }
+        if let pending = item.lines.first(where: { lineStates[$0.id] == .pending }) {
+            selectedLineId = pending.id
+            status = "选一条线路播放"
+        } else if !item.lines.isEmpty {
+            selectedLineId = nil
+            status = "线路都测不通 · 返回换源"
+        }
+    }
+
+    static func probe(_ urlString: String) async -> LineState {
         guard let url = URL(string: urlString), urlString.hasPrefix("http") else { return .pending }
         let start = Date()
         var req = URLRequest(url: url, timeoutInterval: 4)
@@ -351,6 +398,8 @@ struct NowPlayingView: View {
             status = "这条线路测不通 · 选一条能播的"
             return
         }
+        userPickedLine = true
+        selectedLineId = line.id
         guard let ep = resumeEpisode(line) ?? line.episodes.first else { return }
         playEpisode(ep, in: item)
     }
@@ -364,10 +413,12 @@ struct NowPlayingView: View {
             status = sources.isEmpty ? "正在找源，找到点源播放" : "先选下面一个源"
             return
         }
-        let best = picked.lines.first { if case .ok = lineStates[$0.id] ?? .probing { return true }; return false }
-            ?? picked.lines.first { lineStates[$0.id] != .bad }
+        let best = picked.lines.first { $0.id == selectedLineId }
+            ?? picked.lines.first { if case .ok = lineStates[$0.id] ?? .probing { return true }; return false }
         guard let line = best, let ep = resumeEpisode(line) ?? line.episodes.first else {
-            status = "线路都测不通 · 返回换源"
+            status = lineStates.values.contains(.probing)
+                ? "正在测速，等可用线路出来再播"
+                : "线路都测不通 · 返回换源"
             return
         }
         playEpisode(ep, in: picked)

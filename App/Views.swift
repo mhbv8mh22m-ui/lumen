@@ -11,6 +11,7 @@ enum Theme {
 
 /// Muse One 底栏皮：单层胶囊浮动底栏，选中金字；tvOS 用系统 Tab。
 struct RootView: View {
+    @EnvironmentObject var store: Store
     @State private var tab = 0
     var body: some View {
         #if os(tvOS)
@@ -31,10 +32,14 @@ struct RootView: View {
                 MineHome().tag(3)
             }
             .toolbar(.hidden, for: .tabBar)
-            capsuleBar
-                .padding(.horizontal, 28)
-                .padding(.bottom, 14)
+            if !store.hideCapsuleBar {
+                capsuleBar
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 14)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: store.hideCapsuleBar)
         .tint(Theme.gold)
         .preferredColorScheme(.dark)
         #endif

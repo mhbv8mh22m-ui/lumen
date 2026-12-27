@@ -9,6 +9,7 @@ import Foundation
     @Published var favorites: [FavoriteItem] = [] { didSet { save() } }
     @Published var settings = AppSettings() { didSet { save() } }
     @Published var lastChannelId: UUID? { didSet { save() } }
+    @Published var hideCapsuleBar = false   // 播放页隐藏胶囊底栏，不落盘
 
     private struct Snapshot: Codable {
         var sites: [Site] = []
